@@ -1,0 +1,19 @@
+**/node_modules/
+/dist/
+**/*.tmp
+.DS_Store
+
+# Generated build files
+/upload-work-schedule/scripts/cli.mjs
+/upload-work-schedule/scripts/library.mjs
+
+# Local environment configuration
+.env
+.env.*
+!.env.example
+
+# npm debug logs
+npm-debug.log*
+
+# Employee-local runtime data
+.sirloin-schedule/
