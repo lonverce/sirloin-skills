@@ -1,0 +1,113 @@
+name: CI and OSS Release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: upload-work-schedule
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: upload-work-schedule/package-lock.json
+
+      - run: npm ci --ignore-scripts
+      - run: npm run format:check
+      - run: npm run build
+      - run: npm test
+      - run: npm run pack:skill
+
+      - name: Generate checksums
+        working-directory: dist
+        run: sha256sum *.zip > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill-release
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    name: Publish to OSS
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: skill-release
+          path: artifact
+
+      - name: Verify artifact
+        working-directory: artifact
+        run: sha256sum --check SHA256SUMS
+
+      - name: Install ossutil
+        shell: bash
+        run: |
+          curl -fsSL \
+            https://gosspublic.alicdn.com/ossutil/v2/2.4.1/ossutil-2.4.1-linux-amd64.zip \
+            -o ossutil.zip
+          echo "57ee4c56796a40144acd6b0b96b53b4ba75e5cec09c01d8d0313c09a5524022f  ossutil.zip" \
+            | sha256sum --check
+          unzip -q ossutil.zip
+          sudo install -m 755 \
+            ossutil-2.4.1-linux-amd64/ossutil \
+            /usr/local/bin/ossutil
+
+      - name: Authenticate to Alibaba Cloud
+        id: aliyun
+        uses: aliyun/configure-aliyun-credentials-action@v1
+        with:
+          role-to-assume: ${{ vars.ALIYUN_ROLE_ARN }}
+          oidc-provider-arn: ${{ vars.ALIYUN_OIDC_PROVIDER_ARN }}
+          audience: sts.aliyuncs.com
+
+      - name: Upload release files
+        shell: bash
+        env:
+          OSS_ACCESS_KEY_ID: ${{ steps.aliyun.outputs.aliyun-access-key-id }}
+          OSS_ACCESS_KEY_SECRET: ${{ steps.aliyun.outputs.aliyun-access-key-secret }}
+          OSS_SESSION_TOKEN: ${{ steps.aliyun.outputs.aliyun-security-token }}
+          OSS_REGION: ${{ vars.OSS_REGION }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+        run: |
+          set -euo pipefail
+          : "${OSS_BUCKET:?Configure OSS_BUCKET}"
+          : "${OSS_REGION:?Configure OSS_REGION}"
+          : "${OSS_ENDPOINT:?Configure OSS_ENDPOINT}"
+
+          destination="oss://${OSS_BUCKET}/releases/upload-work-schedule/${GITHUB_SHA}"
+
+          for file in artifact/*; do
+            ossutil cp -f "$file" "${destination}/$(basename "$file")"
+          done
+
+          printf 'Published to `%s/`\n' "$destination" \
+            >> "$GITHUB_STEP_SUMMARY"
