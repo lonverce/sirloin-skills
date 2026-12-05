@@ -55,7 +55,10 @@ test("release independently installs and runs CLI from a third directory with Ch
     installed = path.join(dir, "Agent Skills", "upload-work-schedule");
   const zipped = unzipSync(
     await fs.readFile(
-      path.resolve(root, "../dist/upload-work-schedule-1.0.0.zip"),
+      path.resolve(
+        root,
+        `../dist/upload-work-schedule-${JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8")).version}.zip`,
+      ),
     ),
   );
   const manifest = JSON.parse(
@@ -169,6 +172,61 @@ test("release independently installs and runs CLI from a third directory with Ch
   assert.ok(!source.includes("sirloin-ui"));
   assert.ok(!source.includes("../sirloin"));
   assert.equal(server.events.filter((e) => e.step.includes("step7")).length, 1);
+});
+
+test("packaging derives version and checksum from package metadata and produces repeatable ZIPs", async (t) => {
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "Skill release version "),
+  );
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const fixture = path.join(dir, "upload-work-schedule");
+  await fs.cp(root, fixture, {
+    recursive: true,
+    filter: (file) => !file.split(path.sep).includes("node_modules"),
+  });
+  // Only the packaging tool needs these dependencies; node_modules never enters the release payload.
+  await fs.symlink(
+    path.join(root, "node_modules"),
+    path.join(fixture, "node_modules"),
+    "dir",
+  );
+  const pkgFile = path.join(fixture, "package.json");
+  const pkg = JSON.parse(await fs.readFile(pkgFile, "utf8"));
+  pkg.version = "2.3.4";
+  await fs.writeFile(pkgFile, JSON.stringify(pkg));
+  const entry = path.join(fixture, "scripts/package.mjs");
+  const first = JSON.parse((await execute(process.execPath, [entry])).stdout);
+  assert.equal(first.version, "2.3.4");
+  assert.equal(path.basename(first.zip), "upload-work-schedule-2.3.4.zip");
+  const bytes = await fs.readFile(first.zip);
+  assert.equal(
+    bytes.readUInt16LE(10),
+    0,
+    "ZIP timestamp must be fixed at midnight",
+  );
+  assert.equal(
+    bytes.readUInt16LE(12),
+    33,
+    "ZIP date must be fixed at 1980-01-01",
+  );
+  const files = unzipSync(bytes);
+  assert.equal(
+    JSON.parse(
+      Buffer.from(files["upload-work-schedule/manifest.json"]).toString(),
+    ).version,
+    "2.3.4",
+  );
+  assert.equal(
+    await fs.readFile(first.checksumFile, "utf8"),
+    `${createHash("sha256").update(bytes).digest("hex")}  upload-work-schedule-2.3.4.zip\n`,
+  );
+  await execute(process.execPath, [entry], {
+    env: { ...process.env, TZ: "America/Los_Angeles" },
+  });
+  assert.deepEqual(await fs.readFile(first.zip), bytes);
+  pkg.version = "../invalid";
+  await fs.writeFile(pkgFile, JSON.stringify(pkg));
+  await assert.rejects(() => execute(process.execPath, [entry]));
 });
 test("scope lock works across actual processes sharing one employee data directory", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "Skill 并发 "));
