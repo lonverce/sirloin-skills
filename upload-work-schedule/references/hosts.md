@@ -13,7 +13,7 @@ npm ci --omit=dev --ignore-scripts
 node "<Skill绝对路径>/scripts/cli.mjs" doctor
 ```
 
-已包含预编译 JavaScript，不需要 TypeScript 编译。首次 npm 安装需访问包仓库；运行时脚本只访问现有排班系统或显式本机模拟服务。生产依赖 ExcelJS 4.4.0、tough-cookie 6.1.0，锁文件固定传递依赖；ExcelJS 的 uuid 覆盖到兼容 CommonJS 的 11.1.1，消除已知旧版审计项（仅使用 v4，合成工作簿回归验证）。源码、测试和构建工具供维护者使用，不是员工运行前提。
+发布包已包含预编译 JavaScript。首次 npm 安装需访问包仓库，上传流程需访问现有排班系统。生产依赖 ExcelJS 4.4.0、tough-cookie 6.1.0，锁文件固定传递依赖。ExcelJS 的 uuid 覆盖到兼容 CommonJS 的 11.1.1，消除已知旧版审计项（仅使用 v4，合成工作簿回归验证）。
 
 更新时替换安装目录中的程序/指令/锁文件，重新执行 npm ci；保留 `~/.sirloin-schedule` 或自定义员工数据目录，不将其放进 Skill 目录。三个宿主共用同一个绝对数据目录；每次命令都传 `--data-dir`，或在宿主启动环境设 `SIRLOIN_SCHEDULE_DATA_DIR`。
 
@@ -39,7 +39,7 @@ node "<Skill绝对路径>/scripts/cli.mjs" doctor
 
 同一层的优先级：项目 `.dsh/skills` 100 → 项目 `.agents/skills` 200 → 自定义目录 300 → 用户 dsh 400 → 用户 agents 500 → bundled 600；更近的 scope 层可覆盖全局层，不能仅按根目录排名推断全部 scope。检查旧同名 Skill 遮蔽。用 `/upload-work-schedule` 显式调用，或由模型的 `skill` 工具按目录加载。
 
-DSH 需要实际配置文件/本地终端工具和沙箱中的源 Excel、Skill、数据目录访问，以及排班网络访问；仅启用 Skill provider 并不自动具备脚本执行能力。按所装 DSH 的终端/沙箱/provider 配置检查，先运行 doctor 和本机 demo，再上传。未在本机安装/运行 DSH，不把官方目录支持等同于实际宿主验收。
+在 DSH 中配置本地终端工具、沙箱对源 Excel、Skill 和数据目录的访问，以及到排班系统的网络访问。完成配置后运行 `doctor` 检查本地环境，通过后按 Skill 流程处理排班表。DSH 接入指引依据官方文档，实机运行尚待验证。
 
 ## 中文、空格路径与数据边界
 

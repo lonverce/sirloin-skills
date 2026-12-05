@@ -17,9 +17,13 @@
 
 ### 使用发布包
 
+最新正式版本: [下载](http://downloads.sirloin.work/skills/upload-work-schedule/@latest)
+
 取得发布的 zip，解压后保留完整的 `upload-work-schedule/` 文件夹，放入宿主的 Skill 目录。例如项目级安装位置：
 
-配置 OSS 下载域名后，`https://<下载域名>/skills/upload-work-schedule/@latest` 可直接下载最新正式版本；固定版本位于 `skills/upload-work-schedule/v<版本号>/`。`@latest.json` 提供具体版本、文件路径与 SHA-256。下载入口和发布配置见 [版本发布说明](docs/releasing.md)。
+固定版本位于 `http://downloads.sirloin.work/skills/upload-work-schedule/v<版本号>/`
+
+`@latest.json` 提供具体版本、文件路径与 SHA-256。下载入口和发布配置见 [版本发布说明](docs/releasing.md)。
 
 | 宿主 | Skill 路径（相对于项目根目录） |
 |---|---|
@@ -66,16 +70,6 @@ Cline 和 DeepSeek Harness 可使用 `/upload-work-schedule`，具体加载方�
 5. Agent 解释正式提交状态、回执差异及未核实字段。超时、结果未知或部分成功时先人工核对，不自动重复提交。
 
 允许上传月份为上海时区“次日所在月及其后一个月”，以 `doctor` 输出为准。新员工发现若只能获得补录名册，需提供此前同账号、品牌、门店的完整快照作为基准；缺少基准时停止，不补造人员范围。
-
-### 先用模拟数据试用
-
-在已安装依赖、具有预编译入口的 Skill 目录执行，将示例路径替换为实际绝对路径：
-
-```sh
-node scripts/start-demo.mjs --directory "/绝对路径/排班演示"
-```
-
-保持终端运行，将输出中的 Excel 和 `demo-context.json` 路径交给 Agent，并明确“仅使用 context 中的 mockUrl 模拟上传”。演示使用合成人员和本机接口，结束后按 Ctrl+C。完整步骤见 [验收记录](upload-work-schedule/references/verification.md)。
 
 ## 本地数据与恢复
 

@@ -10,8 +10,8 @@
     "build": "tsc --noEmit && node scripts/build.mjs",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "pack:skill": "node scripts/package.mjs",
-    "format": "prettier --write src scripts/build.mjs scripts/package.mjs scripts/start-demo.mjs scripts/demo-support.mjs tests package.json tsconfig.json",
-    "format:check": "prettier --check src scripts/build.mjs scripts/package.mjs scripts/start-demo.mjs scripts/demo-support.mjs tests package.json tsconfig.json"
+    "format": "prettier --write src scripts/build.mjs scripts/package.mjs scripts/demo-support.mjs tests package.json tsconfig.json",
+    "format:check": "prettier --check src scripts/build.mjs scripts/package.mjs scripts/demo-support.mjs tests package.json tsconfig.json"
   },
   "dependencies": {
     "exceljs": "4.4.0",
