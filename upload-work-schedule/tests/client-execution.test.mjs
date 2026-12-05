@@ -399,3 +399,139 @@ test("untouched next-month external-assignment empty string is treated as empty,
   });
   assert.equal(result.status, "succeeded");
 });
+
+for (const step of ["step1_Commit", "step6_Commit"])
+  test(`explicit preparation retry recovers ${step} failure and preserves its history`, async (t) => {
+    const options = {};
+    const { server, data, plan, runId, confirm } = await context(t, options);
+    options.failAt = step;
+    const first = await commitPlan(plan, runId, confirm, data, {
+      mockUrl: server.url,
+    });
+    assert.equal(first.status, "failed");
+    assert.deepEqual(first.commits, []);
+    delete options.failAt;
+    const requestCount = server.events.length;
+    const unchanged = await commitPlan(plan, runId, confirm, data, {
+      mockUrl: server.url,
+    });
+    assert.equal(unchanged.reused, true);
+    assert.equal(server.events.length, requestCount);
+    await assert.rejects(
+      () =>
+        commitPlan(plan, runId, { confirmed: true, digest: "stale" }, data, {
+          mockUrl: server.url,
+          retryPreparation: true,
+        }),
+      /确认/,
+    );
+    assert.equal(server.events.length, requestCount);
+    const recovered = await commitPlan(plan, runId, confirm, data, {
+      mockUrl: server.url,
+      retryPreparation: true,
+    });
+    assert.equal(recovered.status, "succeeded");
+    assert.equal(recovered.preparationFailures.length, 1);
+    assert.deepEqual(recovered.preparationFailures[0], {
+      runId,
+      status: first.status,
+      error: first.error,
+      updatedAt: first.updatedAt,
+    });
+    assert.equal(
+      server.events.filter((e) => e.step.includes("step7")).length,
+      1,
+    );
+    assert.deepEqual(
+      (await readExecution(data, plan.digest)).preparationFailures,
+      recovered.preparationFailures,
+    );
+  });
+
+for (const scenario of ["success", "rejected", "unknown", "partial"])
+  test(`preparation retry cannot replay ${scenario} formal execution`, async (t) => {
+    const options =
+      scenario === "rejected"
+        ? { businessCommitError: true }
+        : scenario === "unknown"
+          ? { timeoutCommit: true }
+          : scenario === "partial"
+            ? { additional: true, failAfterAdditional: true }
+            : {};
+    const { server, data, plan, runId, confirm } = await context(t, options);
+    const result = await commitPlan(plan, runId, confirm, data, {
+      mockUrl: server.url,
+      ...(scenario === "unknown" ? { timeoutMs: 100 } : {}),
+    });
+    assert.ok(result.commits.length > 0);
+    assert.equal(
+      result.status,
+      {
+        success: "succeeded",
+        rejected: "failed",
+        unknown: "result-unknown",
+        partial: "partial-success",
+      }[scenario],
+    );
+    const requestCount = server.events.length;
+    await assert.rejects(
+      () =>
+        commitPlan(plan, runId, confirm, data, {
+          mockUrl: server.url,
+          retryPreparation: true,
+        }),
+      (error) => error.code === "PREPARATION_RETRY_NOT_ALLOWED",
+    );
+    assert.equal(server.events.length, requestCount);
+    assert.deepEqual(await readExecution(data, plan.digest), result);
+  });
+
+test("preparation retry revalidates the source before replacing the old failure", async (t) => {
+  const options = {};
+  const { server, data, plan, runId, confirm } = await context(t, options);
+  options.failAt = "step1_Commit";
+  const failed = await commitPlan(plan, runId, confirm, data, {
+    mockUrl: server.url,
+  });
+  delete options.failAt;
+  await fs.appendFile(plan.source.file, "changed");
+  const requestCount = server.events.length;
+  await assert.rejects(
+    () =>
+      commitPlan(plan, runId, confirm, data, {
+        mockUrl: server.url,
+        retryPreparation: true,
+      }),
+    (error) => error.code === "PLAN_INVALID",
+  );
+  assert.equal(server.events.length, requestCount);
+  assert.deepEqual(await readExecution(data, plan.digest), failed);
+});
+
+test("discovery handles all employees previously excluded without expanding formal scope", async (t) => {
+  const { server, data, plan, runId, confirm } = await context(t, {
+    roster: roster.map((r) => ({ ...r, notInWork: true })),
+  });
+  const discoveryScope = JSON.parse(
+    server.events.find((e) => e.step === "step3_Commit").body.step3Data,
+  );
+  assert.deepEqual(discoveryScope, { InWork: "0001,0002,0003", NotInWork: "" });
+  assert.equal(server.events.filter((e) => e.step.includes("step7")).length, 0);
+  await assert.rejects(
+    () => commitPlan(plan, runId, undefined, data, { mockUrl: server.url }),
+    /确认/,
+  );
+  const result = await commitPlan(plan, runId, confirm, data, {
+    mockUrl: server.url,
+  });
+  assert.equal(result.status, "succeeded");
+  const formalScope = JSON.parse(
+    server.events.filter((e) => e.step === "step3_Commit").at(-1).body
+      .step3Data,
+  );
+  assert.deepEqual(formalScope, { InWork: "0001,0002", NotInWork: "0003" });
+  assert.equal(
+    server.events.find((e) => e.step.includes("step7")).body.employees,
+    "0001,0002",
+  );
+});

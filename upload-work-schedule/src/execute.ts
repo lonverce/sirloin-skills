@@ -32,6 +32,10 @@ export interface Execution {
   commits: CommitRecord[];
   error?: { code: string; message: string; details?: unknown };
   updatedAt: string;
+  preparationFailures?: Pick<
+    Execution,
+    "runId" | "status" | "error" | "updatedAt"
+  >[];
 }
 interface Verification {
   status: "matched" | "incomplete" | "mismatch";
@@ -72,8 +76,18 @@ export async function commitPlan(
   runId: string,
   confirmation: { confirmed: boolean; digest: string },
   data: DataStore,
-  options: { mockUrl?: string; timeoutMs?: number } = {},
+  options: {
+    mockUrl?: string;
+    timeoutMs?: number;
+    retryPreparation?: boolean;
+  } = {},
 ) {
+  requireThat(
+    options.retryPreparation === undefined ||
+      typeof options.retryPreparation === "boolean",
+    "RETRY_OPTION",
+    "retryPreparation 必须是布尔值",
+  );
   requireThat(
     confirmation?.confirmed === true && confirmation.digest === plan.digest,
     "CONFIRMATION_REQUIRED",
@@ -89,8 +103,16 @@ export async function commitPlan(
   );
   return data.withLock(plan.target, async () => {
     const previous = await readExecution(data, plan.digest);
-    // There is deliberately no force/retry flag. Unknown or partially written plans need human reconciliation.
-    if (previous) return { ...previous, reused: true };
+    if (previous) {
+      if (!options.retryPreparation) return { ...previous, reused: true };
+      // Even a rejected step7 is a formal intent. Only preparation-only failures may start again.
+      requireThat(
+        previous.commits.length === 0 &&
+          ["failed", "blocked"].includes(previous.status),
+        "PREPARATION_RETRY_NOT_ALLOWED",
+        "仅可重试没有任何正式提交意图的前置失败；已有写入或结果未知需人工核对",
+      );
+    }
     // History remains readable after the upload month expires or the employee moves the source file.
     // Only a new execution needs the current file, calendar window and full validation.
     const issues = await validatePlan(plan);
@@ -102,6 +124,19 @@ export async function commitPlan(
       status: "submitting",
       commits: [],
       updatedAt: new Date().toISOString(),
+      ...(previous
+        ? {
+            preparationFailures: [
+              ...(previous.preparationFailures ?? []),
+              {
+                runId: previous.runId,
+                status: previous.status,
+                error: previous.error,
+                updatedAt: previous.updatedAt,
+              },
+            ],
+          }
+        : {}),
     };
     const persist = async () => {
       state.updatedAt = new Date().toISOString();

@@ -180,6 +180,12 @@ Codex / Cline / DeepSeek Harness 的接入说明分别记录已核实的官方�
 - 本机同作用域采用跨进程排他锁，冲突立即返回 `SCOPE_BUSY`；共享同一员工数据目录时避免交错，不做自动排队或跨设备锁。
 - 正式执行前及每个 step7 的意图/回执使用原子写入与 fsync；同摘要历史执行先复用，不因源文件移动或月份过期而自动重放。
 
+## Review fixes (2026-12-05)
+
+- Profile 复用核对全部保留映射引用的班次，读取旧 profile 时补足此前未索引的映射；保存时记录全部映射班次 ID。
+- 同摘要默认返回历史执行。仅用户明确重试、且前次 failed/blocked 并无正式提交意图时接受 retryPreparation:true；重新校验计划并在 preparationFailures 中保留旧失败信息。已有任何 step7 意图（包括业务拒绝）均拒绝重放。
+- 普通发现遇到全员 notInWork:true 时临时选择全员以读取目录；空名册明确报错。正式提交仍按计划重新计算范围，不继承发现的临时选择。
+
 ## References
 
 - `../sirloin-ui/src/utils/LorealWorkingSchedule.ts`：既有 Excel、员工和班次转换规则。

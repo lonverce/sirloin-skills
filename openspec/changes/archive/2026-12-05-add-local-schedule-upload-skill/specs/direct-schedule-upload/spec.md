@@ -28,6 +28,11 @@
 - **WHEN** 门店前置响应要求进入新员工流程
 - **THEN** 发现工具可调用 `AddStep1` 和 `AddStep2` 获取配置，但不调用 `sType=2` 或任何其他 step7 提交
 
+#### Scenario: Every roster employee was previously excluded
+
+- **WHEN** 普通配置发现返回非空名册且全员 notInWork 为 true
+- **THEN** 可以临时选择全员取得目录，不调用 step7；正式提交必须按确认计划重建范围，不能继承发现阶段的全员选择
+
 ### Requirement: Rebuild preparation from the confirmed plan
 
 正式执行 MUST 使用已校验且已确认的计划，在独立运行会话中重建账号、门店、月份、参与人员、休假、调休和班次临时状态，不依赖分析阶段缓存仍然有效。执行器 SHALL 在本机将同账号 / 门店 / 月份的发现和上传任务串行化。
@@ -79,6 +84,11 @@
 
 - **WHEN** 请求执行具有成功本地回执的同一计划摘要
 - **THEN** 默认返回该回执及已有状态，不再次调用最终提交端点
+
+#### Scenario: Explicitly retry a preparation-only failure
+
+- **WHEN** 用户明确要求再次执行已确认计划，且前次为 failed 或 blocked、没有任何正式提交意图
+- **THEN** retryPreparation 入口重新校验同一计划、重建前置状态并保留旧失败信息；默认调用仍复用旧记录，任何已有正式意图（包括业务拒绝）、部分成功或未知结果均不得重放
 
 ### Requirement: Verify acknowledged results and report coverage honestly
 

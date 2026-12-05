@@ -30,7 +30,7 @@ node "<skill>/scripts/start-demo.mjs" --directory "<绝对路径/演示 数据>"
 业务依赖：ExcelJS 4.4.0、tough-cookie 6.1.0；ExcelJS 的 uuid override 11.1.1，锁文件固定。
 Codex CLI 本机报告 `0.164.0-alpha.11.1`；Cline 和 DeepSeek Harness 未安装。DSH 文档快照 `0.2.3-alpha.3`，宿主自身 Node 要求与本脚本不同，见 hosts.md。
 
-自动化共 52 项全部通过：工作簿/计划 23 项、HTTP/执行 27 项、发布包/跨进程 2 项。类型检查、Prettier 格式检查、Skill frontmatter/结构校验、OpenSpec strict 校验通过；完整 npm audit 为 0 个已知漏洞（含开发依赖）。
+首次实施自动化共 52 项全部通过：工作簿/计划 23 项、HTTP/执行 27 项、发布包/跨进程 2 项。类型检查、Prettier 格式检查、Skill frontmatter/结构校验、OpenSpec strict 校验通过；完整 npm audit 为 0 个已知漏洞（含开发依赖）。
 
 隔离验收将发布包复制至系统临时目录下的中文/空格路径，从不同工作目录安装 `npm ci --omit=dev --ignore-scripts`；确认 TypeScript 未安装，仍能完成结构分析→发现→构建→确认→模拟上传→show-run。检查 zip 内 manifest 的逐文件 SHA-256、无跨仓库路径/符号链接依赖；再次覆盖程序资产后 profile/回执仍可读并复用。同数据目录的两个实际进程争用同范围锁时返回 SCOPE_BUSY，未交错请求。
 
@@ -57,3 +57,9 @@ Codex CLI 本机报告 `0.164.0-alpha.11.1`；Cline 和 DeepSeek Harness 未安�
 - 回执未提供班次 ID、分离的早晚加班字段，核对始终注明该覆盖缺失。没有可靠远端读取端点，未知结果只能人工核对。
 - 本机排他锁和去重依赖共用数据目录；不能保证跨设备幂等或全局互斥。崩溃遗留锁不自动清除。
 - Windows/Linux、其他 Node LTS、Cline/DSH 实机加载未执行，不宣称已通过。
+
+## 实现评审修复复验（2026-12-05）
+
+本次新增 10 项回归，当前共 62 项通过：工作簿/计划 25 项、HTTP/执行 35 项、发布包/跨进程 2 项。重新通过 TypeScript 构建、Prettier 检查及 OpenSpec strict 校验；隔离发布包安装/执行与跨进程锁测试包含在上述测试中。发布目录和 zip 已重新生成并核对 manifest SHA-256。未重新执行宿主前向试用或真实接口联调；上文 npm audit 和宿主版本为首次实施记录，不作为本次新增检查。
+
+新增覆盖：保留但未使用的映射及旧 profile 绑定校验；登录/班次准备失败的显式重试和历史保留；无重试标志时复用原失败；错误确认或源文件变化阻止重试；成功、业务拒绝、未知、部分成功禁止重放；全员未参与时发现可继续且零 step7，正式提交仍仅写入确认范围。

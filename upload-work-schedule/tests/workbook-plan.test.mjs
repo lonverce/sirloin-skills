@@ -279,6 +279,52 @@ test("an incomplete additional roster cannot silently become a complete plan", a
   assert.ok(plan.issues.some((i) => i.code === "FULL_ROSTER_REQUIRED"));
 });
 
+for (const legacy of [false, true])
+  test(`retained unused shift mappings are rechecked across profile saves (legacy=${legacy})`, async (t) => {
+    const { w, snap, data } = await context(t);
+    const allMappings = { ...mapping, B: { kind: "shift", shiftId: "S02" } };
+    const { plan } = await buildPlan(
+      { ...w, snapshot: snap, mapping: allMappings, overtimeRules },
+      data,
+    );
+    await saveProfile(plan, data);
+    const profile = await data.profile(snap.target);
+    assert.deepEqual(profile.shiftIds, ["S01", "S02"]);
+    if (legacy) {
+      // Simulate an installed v1 profile that only indexed shifts appearing in its workbook.
+      profile.shiftIds = ["S01"];
+      await fs.writeFile(
+        data.profileFile(snap.target),
+        JSON.stringify(profile),
+      );
+    }
+    const unchanged = await buildPlan(
+      { file: w.file, snapshot: snap, reuseProfile: true },
+      data,
+    );
+    assert.deepEqual(unchanged.profileChanges, []);
+    assert.deepEqual(unchanged.plan.mapping.B, allMappings.B);
+    const changed = structuredClone(snap);
+    changed.shifts[1].startTime = "15:00";
+    const stale = await buildPlan(
+      { file: w.file, snapshot: changed, reuseProfile: true },
+      data,
+    );
+    assert.deepEqual(
+      stale.profileChanges.map((c) => c.id),
+      ["S02"],
+    );
+    assert.equal(stale.plan.mapping.B, undefined);
+    assert.deepEqual(stale.plan.mapping.A, mapping.A);
+    // The unused stale symbol must not be saved against the new catalog and silently revived later.
+    await saveProfile(stale.plan, data);
+    const next = await buildPlan(
+      { file: w.file, snapshot: changed, reuseProfile: true },
+      data,
+    );
+    assert.equal(next.plan.mapping.B, undefined);
+  });
+
 test("date-valued headers survive plan JSON round-trip", async (t) => {
   const target = targetNow();
   const { w, snap, data } = await context(t, {

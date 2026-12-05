@@ -77,6 +77,11 @@ Skill MUST 在正式 commit 前展示账号、品牌、门店、月份、参与�
 - **WHEN** 已保存映射对应的班次 ID 消失，或相关名称 / 时间发生变化
 - **THEN** 将受影响映射标记为待确认，阻止携带失效绑定的计划提交，不虚构替代 ID
 
+#### Scenario: A retained but previously unused mapping changes
+
+- **WHEN** 已保存符号本月未使用，但其系统班次的名称或时间在复用前变化
+- **THEN** 仍核对该映射并将失效绑定剔除，不因旧 profile 只索引实际使用班次而漏检，也不将旧映射重新绑定到变化后的目录
+
 ### Requirement: Preserve employee-local data and explain execution boundaries
 
 Skill 更新 MUST 不覆盖员工 profiles、计划和回执。运行记录 MUST 不输出 Cookie 或完整认证凭据；说明 SHALL 区分本地脚本执行与模型推理位置，不宣称使用云模型时 Excel 数据必然完全留在本机。

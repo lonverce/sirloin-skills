@@ -502,9 +502,18 @@ export async function discover(
     const client = new Client(target, options),
       stores = await client.login(),
       arr = await client.arrange();
-    const selected = arr.additional
+    let selected = arr.additional
       ? arr.roster.map((e) => e.id)
       : arr.roster.filter((e) => !e.notInWork).map((e) => e.id);
+    // Discovery only prepares temporary cache. A previously excluded whole store still needs a catalog;
+    // selecting it here does not expand the later confirmed plan's formal participation scope.
+    if (!arr.additional && !selected.length)
+      selected = arr.roster.map((e) => e.id);
+    requireThat(
+      selected.length,
+      "ROSTER_EMPTY",
+      "门店名册为空，无法发现班次配置",
+    );
     const pre = arr.additional
       ? await client.additional(arr.roster)
       : await client.normal(arr.roster, selected);

@@ -60,6 +60,13 @@ const overtimeValid = (n: unknown) =>
   n === undefined ||
   n === 0 ||
   (typeof n === "number" && n >= 0.5 && n <= 7.5 && Number.isInteger(n * 2));
+const mappedShiftIds = (mapping: Record<string, Mapping>): string[] => [
+  ...new Set(
+    Object.values(mapping)
+      .filter((m) => m.kind === "shift")
+      .map((m) => m.shiftId),
+  ),
+];
 export function resolveSymbol(
   symbol: string,
   mapping: Record<string, Mapping>,
@@ -255,7 +262,8 @@ export async function buildPlan(
         old.snapshot,
         input.snapshot,
         old.employeeIds || [],
-        old.shiftIds || [],
+        // Older profiles indexed only shifts used in that month's cells. Check retained mappings too.
+        [...new Set([...(old.shiftIds || []), ...mappedShiftIds(old.mapping)])],
       )
     : [];
   // A supplied mapping or binding is a new explicit resolution; silently reusing stale profile values is forbidden.
@@ -383,13 +391,7 @@ export async function saveProfile(p: Plan, data: DataStore) {
     })),
     snapshot: p.snapshot,
     employeeIds: p.inWork,
-    shiftIds: [
-      ...new Set(
-        p.employees.flatMap((e) =>
-          e.days.filter((d) => d.kind === "shift").map((d) => d.shiftId),
-        ),
-      ),
-    ],
+    shiftIds: mappedShiftIds(p.mapping),
     confirmedDigest: p.digest,
   });
 }
