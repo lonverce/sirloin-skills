@@ -15,14 +15,6 @@ npm audit --omit=dev
 npm run pack:skill
 ```
 
-员工可在已安装依赖的包目录启动独立演示：
-
-```text
-node "<skill>/scripts/start-demo.mjs" --directory "<绝对路径/演示 数据>"
-```
-
-终端保持运行。把输出的 `demo-context.json` 和 Excel 路径给 Agent，并说明“仅使用 context 中的 mockUrl 模拟上传”。示例含演示员工甲/乙、OFF、A、A+2，询问映射后走正常命令。所有网络接口仅为 `127.0.0.1`，默认不与真实系统连通；结束后 Ctrl+C。员工数据可放在演示目录下的单独子目录。演示 Cookie 仅在内存，提交的数据是合成数据。
-
 ## 版本和覆盖
 
 运行：macOS Darwin arm64，Node 22.22.3、npm 10.9.8。
