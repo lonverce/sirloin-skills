@@ -5,6 +5,12 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Retry an existing stable GitHub Release, for example v1.1.0 (run on main)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -30,17 +36,113 @@ jobs:
 
       - run: npm ci --ignore-scripts
       - run: npm run format:check
+      - name: Check release tooling
+        working-directory: .
+        run: |
+          upload-work-schedule/node_modules/.bin/prettier --check .github/scripts/*.mjs .github/workflows/ci-release.yml release-please-config.json .release-please-manifest.json
+          node --test .github/scripts/*.test.mjs
       - run: npm run build
       - run: npm test
       - run: npm run pack:skill
 
-      - name: Generate checksums
-        working-directory: dist
-        run: sha256sum *.zip > SHA256SUMS
-
       - uses: actions/upload-artifact@v4
         with:
-          name: skill-release
+          name: ci-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  release_please:
+    name: Maintain release PR
+    needs: ci
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: release-please-main
+      cancel-in-progress: false
+    outputs:
+      created: ${{ steps.release.outputs['upload-work-schedule--release_created'] }}
+      tag: ${{ steps.release.outputs['upload-work-schedule--tag_name'] }}
+      sha: ${{ steps.release.outputs['upload-work-schedule--sha'] }}
+    steps:
+      - name: Check release bot token
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          test -n "$RELEASE_TOKEN" || { echo 'Configure RELEASE_PLEASE_TOKEN so release PRs can trigger CI.'; exit 1; }
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          target-branch: main
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  package_release:
+    name: Package tagged release
+    needs: [ci, release_please]
+    if: >-
+      always() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && needs.release_please.outputs.created == 'true') ||
+      github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Select release tag
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || needs.release_please.outputs.tag }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Only a stable vMAJOR.MINOR.PATCH tag is accepted.'; exit 1
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.version.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: upload-work-schedule/package-lock.json
+      - name: Verify release identity
+        id: commit
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.release_please.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor HEAD origin/main
+          sha="$(git rev-parse HEAD)"
+          if [[ -n "$EXPECTED_SHA" && "$sha" != "$EXPECTED_SHA" ]]; then
+            echo 'Release tag does not match the release commit.'; exit 1
+          fi
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq 'if .isDraft or .isPrerelease then error("A published stable release is required") else "Verified release" end'
+          node --input-type=module <<'NODE'
+          import { verifyReleaseVersion } from './.github/scripts/release-version.mjs';
+          await verifyReleaseVersion(process.cwd(), process.env.RELEASE_TAG);
+          NODE
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Build and test the tagged source
+        working-directory: upload-work-schedule
+        run: |
+          npm ci --ignore-scripts
+          npm run format:check
+          npm run build
+          npm test
+          npm run pack:skill
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill-${{ steps.version.outputs.tag }}
           path: |
             dist/*.zip
             dist/SHA256SUMS
@@ -48,19 +150,27 @@ jobs:
 
   publish:
     name: Publish to OSS
-    needs: ci
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package_release
+    if: always() && needs.package_release.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Serialize all versions, including manual retries. The publisher also prevents latest downgrades.
+    concurrency:
+      group: skills-upload-work-schedule
+      cancel-in-progress: false
 
     permissions:
       contents: read
       id-token: write
 
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.package_release.outputs.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: skill-release
+          name: skill-${{ needs.package_release.outputs.tag }}
           path: artifact
 
       - name: Verify artifact
@@ -80,6 +190,22 @@ jobs:
             ossutil-2.4.1-linux-amd64/ossutil \
             /usr/local/bin/ossutil
 
+      - name: Show OIDC trust claims
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          // Decode only the claims needed for RAM policy matching; never log the JWT or request token.
+          const url = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+          url.searchParams.set('audience', 'sts.aliyuncs.com');
+          const response = await fetch(url, {
+            headers: { Authorization: `Bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
+          });
+          if (!response.ok) throw new Error(`OIDC request failed: HTTP ${response.status}`);
+          const { value } = await response.json();
+          const claims = JSON.parse(Buffer.from(value.split('.')[1], 'base64url').toString('utf8'));
+          console.log(JSON.stringify({ iss: claims.iss, aud: claims.aud, sub: claims.sub }, null, 2));
+          NODE
+
       - name: Authenticate to Alibaba Cloud
         id: aliyun
         uses: aliyun/configure-aliyun-credentials-action@v1
@@ -97,17 +223,12 @@ jobs:
           OSS_REGION: ${{ vars.OSS_REGION }}
           OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
           OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+          RELEASE_TAG: ${{ needs.package_release.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.package_release.outputs.sha }}
         run: |
           set -euo pipefail
           : "${OSS_BUCKET:?Configure OSS_BUCKET}"
           : "${OSS_REGION:?Configure OSS_REGION}"
           : "${OSS_ENDPOINT:?Configure OSS_ENDPOINT}"
 
-          destination="oss://${OSS_BUCKET}/releases/upload-work-schedule/${GITHUB_SHA}"
-
-          for file in artifact/*; do
-            ossutil cp -f "$file" "${destination}/$(basename "$file")"
-          done
-
-          printf 'Published to `%s/`\n' "$destination" \
-            >> "$GITHUB_STEP_SUMMARY"
+          node .github/scripts/publish-oss.mjs

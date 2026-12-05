@@ -19,6 +19,8 @@
 
 取得发布的 zip，解压后保留完整的 `upload-work-schedule/` 文件夹，放入宿主的 Skill 目录。例如项目级安装位置：
 
+配置 OSS 下载域名后，`https://<下载域名>/skills/upload-work-schedule/@latest` 可直接下载最新正式版本；固定版本位于 `skills/upload-work-schedule/v<版本号>/`。`@latest.json` 提供具体版本、文件路径与 SHA-256。下载入口和发布配置见 [版本发布说明](docs/releasing.md)。
+
 | 宿主 | Skill 路径（相对于项目根目录） |
 |---|---|
 | Codex | `.agents/skills/upload-work-schedule/` |
@@ -88,6 +90,7 @@ Cookie 仅保存在会话内存。脚本在本机运行；使用云模型时，�
 在仓库根目录执行：
 
 ```sh
+node --test .github/scripts/*.test.mjs
 cd upload-work-schedule
 npm ci --ignore-scripts
 npm run format:check
@@ -96,9 +99,9 @@ npm test
 npm run pack:skill
 ```
 
-产物生成在根目录的 `dist/upload-work-schedule/` 和 `dist/upload-work-schedule-1.0.0.zip`。`dist/`、`node_modules/` 和生成的执行入口不提交到 Git。
+产物生成在根目录的 `dist/upload-work-schedule/`、`dist/upload-work-schedule-<版本号>.zip` 和 `dist/SHA256SUMS`。版本号统一从 `package.json` 读取；`dist/`、`node_modules/` 和生成的执行入口不提交到 Git。
 
-仓库提供 [GitHub Actions 工作流](.github/workflows/ci-release.yml)：PR 执行检查、构建和测试，`main` 更新后上传制品至 OSS；发布前需配置工作流使用的阿里云 OIDC 角色和 OSS 变量。
+仓库提供 [GitHub Actions 工作流](.github/workflows/ci-release.yml)：普通 PR 和 `main` 更新执行 CI；Release Please 自动维护发布 PR，合并发布 PR 后创建版本 Tag 和 GitHub Release，随后从该 Tag 构建并上传 OSS。版本号、锁文件和 CHANGELOG 由工具更新。具体配置及失败补发见 [版本发布说明](docs/releasing.md)。
 
 ## 参考资料
 
@@ -109,8 +112,9 @@ npm run pack:skill
 | JSON 输入、退出码及异常恢复 | [commands.md](upload-work-schedule/references/commands.md) |
 | 接口与业务规则 | [protocol.md](upload-work-schedule/references/protocol.md) |
 | 测试结果及实机覆盖 | [verification.md](upload-work-schedule/references/verification.md) |
+| 自动版本、OSS 路径与最新版本入口 | [releasing.md](docs/releasing.md) |
 | 当前能力规格 | [openspec/specs](openspec/specs/) |
 | 已归档提案与实施任务 | [add-local-schedule-upload-skill](openspec/changes/archive/2026-12-05-add-local-schedule-upload-skill/proposal.md) |
 
-最近记录的自动化验收为 62 项通过。Codex 已完成模拟流程试用；Cline/DSH、Windows/Linux 未实机验证。真实接口验证覆盖登录和普通配置发现，未执行真实正式提交；详细依据和新员工、特殊配置等限制见验收记录。
+最近记录的 Skill 自动化验收为 63 项通过，发布工具另有 8 项模拟测试。Codex 已完成模拟流程试用；Cline/DSH、Windows/Linux 未实机验证。真实接口验证覆盖登录和普通配置发现，未执行真实正式提交；详细依据和新员工、特殊配置等限制见验收记录。
 
